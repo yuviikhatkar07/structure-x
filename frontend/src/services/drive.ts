@@ -45,7 +45,9 @@ export class DriveController {
   subscribe(fn: (s: DriveSnapshot) => void) {
     this.listeners.add(fn);
     fn(this.snapshot());
-    return () => this.listeners.delete(fn);
+    return () => {
+      this.listeners.delete(fn);
+    };
   }
 
   snapshot(): DriveSnapshot {

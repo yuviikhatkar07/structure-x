@@ -11,7 +11,9 @@
     "build": "npm run build -w frontend",
     "start": "npm run start -w backend",
     "start:demo": "npm run demo:start -w backend",
-    "typecheck": "npm run typecheck -w frontend"
+    "typecheck": "npm run typecheck -w frontend",
+    "set-password": "npm run set-password -w backend",
+    "test": "npm run test -w backend"
   },
   "devDependencies": { "concurrently": "^9.0.0" }
 }

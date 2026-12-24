@@ -14,6 +14,9 @@
 | Gas reading high at start | MQ-2 warm-up; allow minutes, burn-in 24 h for real calibration. |
 | Humidity "not reported" | Firmware without DHT humidity field. |
 | `better-sqlite3` install fails | Install Node 20/22 LTS and build tools (see SETUP). |
+| "Login is not set up yet" | Run `npm run set-password` on the computer running the backend. |
+| Locked out / forgot password | Run `npm run set-password` again (needs access to the backend computer). Wrong-password lockout clears after 60 s. |
+| Signed out after restarting backend | Expected: sessions are kept in memory. Sign in again. |
 | Data after restart | `backend/data/`; active mission resumes as *paused*. |
 | Snapshot fails in demo | Demo uses a labelled synthetic frame; real photos need hardware. |
 

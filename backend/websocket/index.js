@@ -3,6 +3,7 @@ import { bus } from '../bus.js';
 import { getFullState } from '../services/state.js';
 import * as control from '../services/control.js';
 import { getSettings } from '../services/settings.js';
+import { sessionFromReq, sessionValid } from '../services/auth.js';
 
 /**
  * WebSocket hub at /ws.
@@ -12,14 +13,18 @@ import { getSettings } from '../services/settings.js';
  * A dropped socket that was driving triggers an immediate STOP (in addition to the heartbeat watchdog).
  */
 export function attachWebSocket(server) {
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  // Only signed-in operators may open the control socket.
+  const wss = new WebSocketServer({ server, path: '/ws', verifyClient: ({ req }) => !!sessionFromReq(req) });
   const send = (ws, t, data) => ws.readyState === 1 && ws.send(JSON.stringify({ t, data }));
   const broadcast = (t, data) => wss.clients.forEach((ws) => send(ws, t, data));
 
   for (const topic of ['telemetry', 'robot', 'connections', 'risk', 'mission', 'event']) bus.on(topic, (d) => broadcast(topic, d));
   bus.on('settings', ({ next }) => broadcast('settings', next));
 
-  wss.on('connection', (ws) => {
+  bus.on('logout', (sid) => wss.clients.forEach((c) => c.sessionId === sid && c.close(4401, 'signed out')));
+
+  wss.on('connection', (ws, req) => {
+    ws.sessionId = sessionFromReq(req)?.id;
     ws.clientId = `ws-${Math.random().toString(36).slice(2, 10)}`;
     ws.lastDriveAt = 0;
     ws.isAlive = true;
@@ -74,7 +79,7 @@ export function attachWebSocket(server) {
   // Ping clients so half-open sockets (phone left Wi-Fi) are detected and cleaned up.
   const hb = setInterval(() => {
     wss.clients.forEach((ws) => {
-      if (!ws.isAlive) return ws.terminate();
+      if (!ws.isAlive || !sessionValid(ws.sessionId)) return ws.terminate(); // dead link or expired session
       ws.isAlive = false;
       ws.ping();
     });

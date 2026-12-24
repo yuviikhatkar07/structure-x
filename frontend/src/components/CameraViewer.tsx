@@ -31,10 +31,10 @@ function DemoCanvas({ canvasRef }: { canvasRef: React.RefObject<HTMLCanvasElemen
       ctx.fillStyle = '#FF6A13';
       ctx.font = '700 22px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('DEMO MODE — SIMULATED FRAME', 320, 60);
+      ctx.fillText('DEMO MODE — SIMULATED FRAME', 320, 400);
       ctx.fillStyle = '#8A929E';
       ctx.font = '14px sans-serif';
-      ctx.fillText('This is NOT a real camera. Disable demo mode in Settings to use the ESP32-CAM.', 320, 90);
+      ctx.fillText('This is NOT a real camera. Disable demo mode in Settings to use the ESP32-CAM.', 320, 430);
     };
     raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);

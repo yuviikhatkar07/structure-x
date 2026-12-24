@@ -9,6 +9,8 @@ import { migrate } from './database/index.js';
 import { loadSettings, getSettings } from './services/settings.js';
 import { errorHandler, notFound } from './middleware/index.js';
 import { attachWebSocket } from './websocket/index.js';
+import { authRouter } from './routes/auth.js';
+import { requireAuth, authConfigured } from './services/auth.js';
 import { controlRouter } from './routes/control.js';
 import { systemRouter } from './routes/system.js';
 import { missionsRouter } from './routes/missions.js';
@@ -29,6 +31,10 @@ const app = express();
 app.disable('x-powered-by');
 app.use(cors()); // LAN tool: any operator device on the robot network may call the API
 app.use(express.json({ limit: '1mb' }));
+
+// Everything under /api except /api/auth needs a signed-in operator.
+app.use('/api/auth', authRouter);
+app.use('/api', requireAuth);
 
 app.use('/api/control', controlRouter);
 app.use('/api/missions', missionsRouter);
@@ -59,6 +65,7 @@ server.listen(PORT, HOST, () => {
   console.log(`  Robot API : ${getSettings().network.apiBaseUrl}`);
   console.log(`  Camera    : ${getSettings().network.cameraStreamUrl}`);
   console.log(`  Data dir  : ${DATA_DIR}`);
+  console.log(`  Login     : ${authConfigured() ? 'required' : 'NOT SET UP — run: npm run set-password'}`);
   console.log(`  Local     : http://localhost:${PORT}`);
   ips.forEach((ip) => console.log(`  Network   : http://${ip}:${PORT}   (open this on your phone/tablet)`));
   console.log('');

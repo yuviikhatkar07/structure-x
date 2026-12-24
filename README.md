@@ -29,6 +29,7 @@ Requires Node.js ≥ 18.18 (22+ recommended).
 ```bash
 cd STRUCTURE-X
 npm install
+npm run set-password   # one time: choose your operator username + password
 npm run demo        # simulated robot, no hardware — explore the UI
 # open http://localhost:5173   (use the Network URL printed by the backend on a phone)
 
@@ -43,6 +44,15 @@ npm start           # http://localhost:8080   (npm run start:demo for demo mode)
 ```
 
 Backend tests (no hardware needed): `npm test -w backend`.
+
+## Login (operator sign in)
+
+The whole app (UI, API, WebSocket, camera stream) requires sign in. One operator account:
+
+```bash
+npm run set-password        # asks for username + password (min 8 chars); saved hashed in backend/data/auth.json
+```
+Or set `AUTH_USERNAME` and `AUTH_PASSWORD` environment variables instead. Sessions last 12 h (`AUTH_SESSION_HOURS`), end on logout or backend restart, and 5 wrong passwords lock that device for 60 s. Run `npm run set-password` again to change the password (this signs everyone out). Until a login is set up, the sign-in page tells you what to run.
 
 ## First run with the robot
 
@@ -64,4 +74,3 @@ Backend tests (no hardware needed): `npm test -w backend`.
 
 ## Honest status
 Backend unit/integration tests (risk, telemetry, settings, missions, control safety, watchdog, e-stop, flipper limits) pass against the simulated device. **Nothing here has been verified on physical hardware** — treat the first drive test as a commissioning test (see `docs/TROUBLESHOOTING.md`).
-# STURUCTURE---X

@@ -54,6 +54,7 @@ async function request<T>(path: string, o: Opts = {}): Promise<T> {
   } catch {
     /* non-JSON */
   }
+  if (res.status === 401 && !path.startsWith('/auth/')) window.dispatchEvent(new Event('stx-unauthorized')); // session expired / signed out
   if (!res.ok) {
     const j = (json || {}) as { error?: string; message?: string };
     throw new ApiError(res.status, j.error || 'error', j.message || `Request failed (${res.status})`);
@@ -69,6 +70,11 @@ const qs = (p: Record<string, string | number | undefined | null | boolean>) => 
 };
 
 export const api = {
+  /* auth */
+  me: () => request<{ authenticated: boolean; username: string | null; configured: boolean }>('/auth/me', { timeoutMs: 6000 }),
+  login: (username: string, password: string) => request<{ authenticated: boolean; username: string }>('/auth/login', { method: 'POST', body: { username, password }, timeoutMs: 10000 }),
+  logout: () => request('/auth/logout', { method: 'POST', body: {}, timeoutMs: 5000 }),
+
   /* control */
   move: (dir: string) => request('/control/move', { method: 'POST', body: { dir }, timeoutMs: 3000 }),
   stop: () => request('/control/stop', { method: 'POST', body: {}, keepalive: true, timeoutMs: 4000 }),

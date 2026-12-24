@@ -1,10 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { Battery, MoreHorizontal, Wifi, WifiOff, TriangleAlert, User } from 'lucide-react';
+import { Battery, LogOut, MoreHorizontal, Wifi, WifiOff, TriangleAlert, User } from 'lucide-react';
 import { Logo, LogoMark } from '../components/Logo';
 import { Dot, Modal, connTone, Toasts } from '../components/ui';
 import { EStopButton } from '../components/Controls';
 import { useRobot } from '../state/RobotContext';
+import { useAuth } from '../state/AuthContext';
 import { useLayout, useNow } from '../hooks/useMedia';
 import { isTypingTarget, useKeyboardDrive } from '../hooks/useKeyboardDrive';
 import { cn, fmtClock, fmtDate } from '../utils/format';
@@ -17,6 +18,7 @@ function Chip({ label, status, pulse }: { label: string; status: 'connected' | '
 function TopBar({ mobile }: { mobile: boolean }) {
   const { connections, robot, reading, settings, socketStatus, latencyMs } = useRobot();
   const now = useNow(1000);
+  const { username, logout } = useAuth();
   const battery = reading?.battery ?? null;
   const robotTone = !robot ? 'mute' : robot.estop ? 'bad' : robot.status === 'OFFLINE' ? 'bad' : robot.direction !== 'S' ? 'accent' : 'ok';
   return (
@@ -34,7 +36,8 @@ function TopBar({ mobile }: { mobile: boolean }) {
       {!mobile && (
         <div className="hidden items-center gap-4 md:flex">
           <div className="num text-right text-[11px] leading-tight text-mute"><div className="text-fg">{fmtClock(now)}</div><div>{fmtDate(now)}</div></div>
-          <div className="flex items-center gap-1.5 text-sm text-mute"><User size={15} />{settings?.mission.operatorName || 'Operator'}</div>
+          <div className="flex items-center gap-1.5 text-sm text-mute"><User size={15} />{settings?.mission.operatorName || username || 'Operator'}</div>
+          <button className="btn btn-ghost !min-h-[40px] !px-2.5" onClick={logout} aria-label="Sign out" title={`Sign out (${username})`}><LogOut size={16} /></button>
         </div>
       )}
       <EStopButton />
@@ -48,6 +51,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { toasts, dismissToast, backendOnline, ready, connections, demo, emergencyStop, robot } = useRobot();
   const { pathname } = useLocation();
   const [more, setMore] = useState(false);
+  const { username, logout } = useAuth();
   useKeyboardDrive(!mobile && DRIVE_PAGES.includes(pathname));
   useEffect(() => setMore(false), [pathname]);
 
@@ -103,6 +107,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <NavLink key={n.to} to={n.to} className="btn !min-h-[56px] flex-col !gap-1 !text-[12px]"><n.icon size={20} />{n.short}</NavLink>
           ))}
         </div>
+        <button className="btn mt-3 w-full !min-h-[52px]" onClick={logout}><LogOut size={17} /> Sign out{username ? ` (${username})` : ''}</button>
       </Modal>
       <Toasts toasts={toasts} dismiss={dismissToast} />
     </div>
