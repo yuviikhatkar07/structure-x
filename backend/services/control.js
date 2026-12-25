@@ -126,7 +126,9 @@ export async function move(dir, { clientId, source = 'ui' } = {}) {
     if (queued) {
       const next = queued;
       queued = null;
-      if (desired !== 'S' && next !== dir) move(next, { clientId: robot.driver, source }).catch(() => {});
+      if (desired !== 'S' && next === desired) {
+  move(next, { clientId: robot.driver, source }).catch(() => {});
+}
     }
   }
 }

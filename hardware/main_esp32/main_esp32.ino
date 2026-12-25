@@ -34,24 +34,24 @@ const int SPEED_MIN = 0, SPEED_MAX = 255;
 
 // ---------------- pins (ESP32 DevKit V1) ----------------
 // L298N — left track
-const int ENA = 25, IN1 = 26, IN2 = 27;
+const int IN1 = 26, IN2 = 25;
 // L298N — right track
-const int ENB = 33, IN3 = 19, IN4 = 18;
+const int IN3 = 32, IN4 = 33;
 // Flipper servos
-const int SERVO_L_PIN = 16, SERVO_R_PIN = 17;
+const int SERVO_L_PIN = 14;
 // HC-SR04  (ECHO is 5 V -> MUST use a divider/level shifter to 3.3 V)
-const int TRIG_PIN = 23, ECHO_PIN = 34;
+const int TRIG_PIN = 18, ECHO_PIN = 19;
 // MQ-2 analog out (ADC1 only; AO can reach 5 V -> use divider)
-const int MQ2_PIN = 36;
+const int MQ2_PIN = 34;
 // DHT22
 const int DHT_PIN = 4;
 // PIR
-const int PIR_PIN = 22;
+const int PIR_PIN = 27;
 
 // ---------------- state ----------------
 WebServer server(80);
-DHT dht(DHT_PIN, DHT22);
-Servo servoL, servoR;
+DHT dht(DHT_PIN, DHT11);
+Servo servoL;
 
 char moveState = 'S';
 int speedPwm = 170;
@@ -94,8 +94,6 @@ void reply(int code, const String& body, const char* type = "application/json") 
 void setMotors(int l, int r) {           // -255..255 each
   digitalWrite(IN1, l > 0); digitalWrite(IN2, l < 0);
   digitalWrite(IN3, r > 0); digitalWrite(IN4, r < 0);
-  PWM_WRITE(ENA, 0, abs(l));
-  PWM_WRITE(ENB, 1, abs(r));
 }
 void drive(char d) {
   moveState = d;
@@ -148,8 +146,9 @@ void hServo() {
   String s = server.arg("s"); s.toUpperCase();
   if (s != "L" && s != "R" && s != "BOTH") return reply(400, "{\"ok\":false,\"error\":\"s must be L, R or BOTH\"}");
   int a = constrain(server.arg("a").toInt(), SERVO_MIN_DEG, SERVO_MAX_DEG);
-  if (s == "L" || s == "BOTH") { angL = a; servoL.write(a); }
-  if (s == "R" || s == "BOTH") { angR = a; servoR.write(a); }
+  angL = a;
+  angR = a;
+  servoL.write(a);
   reply(200, String("{\"ok\":true,\"servoL\":") + angL + ",\"servoR\":" + angR + "}");
 }
 void hData() {
@@ -223,6 +222,7 @@ void publishMqttTelemetry() {
 
   if (length > 0 && mqttClient.publish(MQTT_TELEMETRY_TOPIC, payload, false)) {
     Serial.println("[MQTT] Telemetry published");
+    Serial.println(payload);
   } else {
     Serial.println("[MQTT] Telemetry publish failed");
   }
@@ -240,15 +240,14 @@ void setup() {
   Serial.begin(115200);
   bootMs = millis();
   pinMode(IN1, OUTPUT); pinMode(IN2, OUTPUT); pinMode(IN3, OUTPUT); pinMode(IN4, OUTPUT);
-  PWM_ATTACH(ENA, 0); PWM_ATTACH(ENB, 1);
   setMotors(0, 0);                                  // motors OFF first, always
   pinMode(TRIG_PIN, OUTPUT); pinMode(ECHO_PIN, INPUT); pinMode(PIR_PIN, INPUT);
   analogReadResolution(12);
   dht.begin();
-  ESP32PWM::allocateTimer(2); ESP32PWM::allocateTimer(3);
-  servoL.setPeriodHertz(50); servoR.setPeriodHertz(50);
-  servoL.attach(SERVO_L_PIN, 500, 2400); servoR.attach(SERVO_R_PIN, 500, 2400);
-  servoL.write(angL); servoR.write(angR);
+  ESP32PWM::allocateTimer(2);
+  servoL.setPeriodHertz(50);
+  servoL.attach(SERVO_L_PIN, 500, 2400);
+  servoL.write(angL);
 
   WiFi.onEvent(onWiFiEvent);
   WiFi.mode(WIFI_AP_STA);
