@@ -3,3 +3,7 @@ dist
 backend/data
 *.log
 .DS_Store
+
+# Local ESP32 credentials - never commit
+hardware/main_esp32/secrets.h
+hardware/main_esp32/secrets.local.h

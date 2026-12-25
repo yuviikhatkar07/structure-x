@@ -103,6 +103,45 @@ function maybeStore(reading, level) {
   }
 }
 
+
+export function handleMqttTelemetry(raw, ms = 0) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('Invalid MQTT telemetry payload');
+  }
+
+  espSuccess(ms);
+  const { reading, sensors } = normalize(raw);
+  latest = { reading, sensors, ts: reading.ts };
+  const risk = updateRisk(reading, sensors);
+  maybeStore(reading, risk.level);
+
+  if (reading.motion === true && prevMotion !== true && reading.ts - lastMotionEventAt > 5000) {
+    lastMotionEventAt = reading.ts;
+    logEvent({ type: 'motion', severity: 'info', description: 'PIR motion detected' });
+  }
+
+  prevMotion = reading.motion;
+  bus.emit('telemetry', { reading, sensors, risk, connections: getConnections() });
+}
+
+
+export function handleMqttTimeout() {
+  espFailure('MQTT telemetry timeout');
+
+  if (!isEspConnected()) {
+    latest = { reading: null, sensors: null, ts: 0 };
+    updateRisk({ temperature: null, gas: null, motion: null }, { mq2: 'invalid' });
+    bus.emit('telemetry', {
+      reading: null,
+      sensors: null,
+      risk: getCurrentRisk(),
+      connections: getConnections(),
+      stale: true,
+      error: 'MQTT telemetry timeout',
+    });
+  }
+}
+
 let timer = null;
 let running = false;
 
@@ -153,6 +192,10 @@ function schedule() {
 
 export function startTelemetry() {
   if (running) return;
+  if (!getSettings().demoMode) {
+    console.log('[Telemetry] Hardware mode: waiting for MQTT telemetry');
+    return;
+  }
   running = true;
   pollOnce().finally(schedule);
 }
