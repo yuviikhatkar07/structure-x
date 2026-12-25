@@ -15,6 +15,12 @@
 #include <WebServer.h>
 #include <ESP32Servo.h>
 #include <DHT.h>
+#include <WiFiClientSecure.h>
+#include <PubSubClient.h>
+#include <ArduinoJson.h>
+#include "secrets.h"
+#include "root_ca.h"
+
 
 // ---------------- configuration ----------------
 const char* AP_SSID = "STRUCTURE_X";
@@ -57,6 +63,16 @@ float distanceCm = NAN, tempC = NAN, hum = NAN;
 int gasRaw = -1;
 bool motion = false;
 uint32_t tUltra = 0, tGas = 0, tDht = 0;
+
+WiFiClientSecure secureClient;
+PubSubClient mqttClient(secureClient);
+
+uint32_t lastMqttPublishMs = 0;
+uint32_t lastMqttAttemptMs = 0;
+uint32_t lastWiFiAttemptMs = 0;
+
+const uint32_t MQTT_PUBLISH_INTERVAL_MS = 1000;
+
 
 #if ESP_ARDUINO_VERSION_MAJOR >= 3
   #define PWM_ATTACH(pin, ch) ledcAttach(pin, 1000, 8)
@@ -158,6 +174,68 @@ void hData() {
 }
 void hOptions() { cors(); server.send(204); }
 
+
+void connectMqtt() {
+  if (WiFi.status() != WL_CONNECTED || mqttClient.connected()) return;
+
+  secureClient.setCACert(MQTT_ROOT_CA);
+  mqttClient.setServer(MQTT_HOST, MQTT_PORT);
+  mqttClient.setBufferSize(512);
+  mqttClient.setKeepAlive(20);
+  mqttClient.setSocketTimeout(3);
+
+  Serial.print("[MQTT] Connecting... ");
+
+  if (mqttClient.connect(MQTT_CLIENT_ID, MQTT_USERNAME, MQTT_PASSWORD)) {
+    Serial.println("connected");
+  } else {
+    Serial.printf("failed, state=%d\n", mqttClient.state());
+  }
+}
+
+void publishMqttTelemetry() {
+  StaticJsonDocument<384> doc;
+
+  uint32_t elapsed = millis() - bootMs;
+  long warmup = (long)GAS_WARMUP_MS - (long)elapsed;
+
+  const char* risk = "SAFE";
+  if (gasRaw > 1200 || (!isnan(tempC) && tempC > 55)) risk = "DANGER";
+  else if (gasRaw > 800 || (!isnan(tempC) && tempC > 40)) risk = "CAUTION";
+
+  doc["distance"] = distanceCm;
+  doc["temperature"] = tempC;
+  doc["humidity"] = hum;
+  if (gasRaw < 0) doc["gas"] = nullptr;
+  else doc["gas"] = gasRaw;
+  doc["gasWarmup"] = warmup > 0 ? warmup / 1000 : 0;
+  doc["motion"] = motion;
+  char movement[2] = {moveState, '\0'};
+  doc["movement"] = movement;
+  doc["risk"] = risk;
+  doc["speed"] = speedPwm;
+  doc["servoL"] = angL;
+  doc["servoR"] = angR;
+  doc["uptime"] = elapsed / 1000;
+
+  char payload[512];
+  size_t length = serializeJson(doc, payload, sizeof(payload));
+
+  if (length > 0 && mqttClient.publish(MQTT_TELEMETRY_TOPIC, payload, false)) {
+    Serial.println("[MQTT] Telemetry published");
+  } else {
+    Serial.println("[MQTT] Telemetry publish failed");
+  }
+}
+
+void onWiFiEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
+  if (event == ARDUINO_EVENT_WIFI_STA_GOT_IP) {
+    Serial.printf("[WiFi] CONNECTED, IP=%s\\n", WiFi.localIP().toString().c_str());
+  } else if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
+    Serial.printf("[WiFi] DISCONNECTED, reason=%d\\n", info.wifi_sta_disconnected.reason);
+  }
+}
+
 void setup() {
   Serial.begin(115200);
   bootMs = millis();
@@ -172,10 +250,17 @@ void setup() {
   servoL.attach(SERVO_L_PIN, 500, 2400); servoR.attach(SERVO_R_PIN, 500, 2400);
   servoL.write(angL); servoR.write(angR);
 
-  WiFi.mode(WIFI_AP);
+  WiFi.onEvent(onWiFiEvent);
+  WiFi.mode(WIFI_AP_STA);
   WiFi.softAPConfig(AP_IP, AP_GW, AP_MASK);
   WiFi.softAP(AP_SSID, AP_PASS, 6, 0, 4);
+  WiFi.setAutoReconnect(true);
+
   Serial.printf("AP %s up at %s\n", AP_SSID, WiFi.softAPIP().toString().c_str());
+
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  lastWiFiAttemptMs = millis();
+  Serial.println("[WiFi] Connecting to hotspot...");
 
   server.on("/cmd", HTTP_GET, hCmd);
   server.on("/speed", HTTP_GET, hSpeed);
@@ -188,9 +273,46 @@ void setup() {
 void loop() {
   server.handleClient();
   sampleSensors();
-  // SAFETY WATCHDOG: no drive command recently => stop. Independent of the website/backend.
-  if (moveState != 'S' && millis() - lastDriveMs > DRIVE_WATCHDOG_MS) { drive('S'); Serial.println("watchdog stop"); }
-  // SAFETY: Wi-Fi client count 0 while moving => stop (operator device gone).
+
+  uint32_t now = millis();
+
+  // Independent drive watchdog
+  if (moveState != 'S' && now - lastDriveMs > DRIVE_WATCHDOG_MS) {
+    drive('S');
+    Serial.println("watchdog stop");
+  }
+
+  // Stop if the operator leaves the local rover access point
   static uint32_t tChk = 0;
-  if (millis() - tChk > 500) { tChk = millis(); if (moveState != 'S' && WiFi.softAPgetStationNum() == 0) drive('S'); }
+  if (now - tChk > 500) {
+    tChk = now;
+    if (moveState != 'S' && WiFi.softAPgetStationNum() == 0) {
+      drive('S');
+    }
+  }
+
+  // Reconnect hotspot if Wi-Fi is lost
+  if (WiFi.status() != WL_CONNECTED) {
+    if (moveState != 'S') drive('S');
+
+    return; // Let ESP32 Wi-Fi auto-reconnect handle connection attempts.
+  }
+
+  // Reconnect MQTT every 5 seconds if disconnected
+  if (!mqttClient.connected() && now - lastMqttAttemptMs >= 5000) {
+    lastMqttAttemptMs = now;
+    if (moveState != 'S') drive('S');
+    connectMqtt();
+  }
+
+  if (mqttClient.connected()) {
+    mqttClient.loop();
+
+    if (now - lastMqttPublishMs >= MQTT_PUBLISH_INTERVAL_MS) {
+      lastMqttPublishMs = now;
+      publishMqttTelemetry();
+    }
+  } else if (moveState != 'S') {
+    drive('S');
+  }
 }

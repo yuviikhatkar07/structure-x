@@ -16,6 +16,7 @@ import { systemRouter } from './routes/system.js';
 import { missionsRouter } from './routes/missions.js';
 import { cameraRouter, snapshotsRouter, reportsRouter } from './routes/media.js';
 import { startTelemetry, stopTelemetry } from './services/telemetry.js';
+import { startMqtt, stopMqtt } from './services/mqtt.js';
 import { startDbWatch } from './services/connections.js';
 import { camera } from './services/camera.js';
 import { recoverMissionsOnStartup } from './services/missions.js';
@@ -70,6 +71,13 @@ server.listen(PORT, HOST, () => {
   ips.forEach((ip) => console.log(`  Network   : http://${ip}:${PORT}   (open this on your phone/tablet)`));
   console.log('');
   logEvent({ type: 'system', severity: 'info', description: `Backend started (${getSettings().demoMode ? 'demo' : 'hardware'} mode)`, missionId: null });
+  if (!getSettings().demoMode) {
+    try {
+      startMqtt();
+    } catch (e) {
+      console.error('[MQTT] Startup failed:', e.message);
+    }
+  }
   startTelemetry();
   camera.start();
   startDbWatch();
@@ -82,6 +90,7 @@ async function shutdown(sig) {
   closing = true;
   console.log(`\n[server] ${sig} received – stopping robot and shutting down`);
   stopTelemetry();
+  stopMqtt();
   try {
     await Promise.race([control.stop('server shutdown'), new Promise((r) => setTimeout(r, 1500))]);
   } catch {
