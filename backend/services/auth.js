@@ -69,10 +69,13 @@ export function setCredentials(username, password) {
 
 /* ---------------- sessions ---------------- */
 const sessions = new Map(); // sha256(token) -> { username, exp }
+const wsTickets = new Map(); // sha256(ticket) -> { sessionId, exp }
+const WS_TICKET_MS = 30_000;
 const idOf = (token) => crypto.createHash('sha256').update(token).digest('hex');
 const sweep = setInterval(() => {
   const now = Date.now();
   for (const [k, v] of sessions) if (v.exp < now) sessions.delete(k);
+  for (const [k, v] of wsTickets) if (v.exp < now) wsTickets.delete(k);
 }, 60_000);
 sweep.unref();
 
@@ -101,6 +104,37 @@ export const sessionValid = (id) => {
   const s = sessions.get(id);
   return !!s && s.exp >= Date.now();
 };
+
+/* ---------------- one-time WebSocket tickets ---------------- */
+
+export function createWsTicket(req) {
+  const session = sessionFromReq(req);
+  if (!session) throw new HttpError(401, 'Please sign in', 'unauthorized');
+
+  const ticket = crypto.randomBytes(32).toString('base64url');
+  wsTickets.set(idOf(ticket), {
+    sessionId: session.id,
+    exp: Date.now() + WS_TICKET_MS,
+  });
+
+  return ticket;
+}
+
+export function consumeWsTicket(ticket) {
+  if (typeof ticket !== 'string' || !ticket) return null;
+
+  const id = idOf(ticket);
+  const entry = wsTickets.get(id);
+
+  // Delete before validating: every ticket can be attempted only once.
+  wsTickets.delete(id);
+
+  if (!entry || entry.exp < Date.now() || !sessionValid(entry.sessionId)) {
+    return null;
+  }
+
+  return { id: entry.sessionId };
+}
 
 /* ---------------- login with rate limit ---------------- */
 const fails = new Map(); // ip -> { n, until }

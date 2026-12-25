@@ -3,7 +3,7 @@ import { bus } from '../bus.js';
 import { getFullState } from '../services/state.js';
 import * as control from '../services/control.js';
 import { getSettings } from '../services/settings.js';
-import { sessionFromReq, sessionValid } from '../services/auth.js';
+import { consumeWsTicket, sessionValid } from '../services/auth.js';
 
 /**
  * WebSocket hub at /ws.
@@ -14,7 +14,25 @@ import { sessionFromReq, sessionValid } from '../services/auth.js';
  */
 export function attachWebSocket(server) {
   // Only signed-in operators may open the control socket.
-  const wss = new WebSocketServer({ server, path: '/ws', verifyClient: ({ req }) => !!sessionFromReq(req) });
+  const wss = new WebSocketServer({
+    server,
+    path: '/ws',
+    verifyClient: ({ req }, done) => {
+      let ticket;
+      try {
+        const url = new URL(req.url, 'http://localhost');
+        ticket = url.searchParams.get('ticket');
+      } catch {
+        return done(false, 401, 'Unauthorized');
+      }
+
+      const session = consumeWsTicket(ticket);
+      if (!session) return done(false, 401, 'Unauthorized');
+
+      req.wsSession = session;
+      done(true);
+    },
+  });
   const send = (ws, t, data) => ws.readyState === 1 && ws.send(JSON.stringify({ t, data }));
   const broadcast = (t, data) => wss.clients.forEach((ws) => send(ws, t, data));
 
@@ -24,7 +42,7 @@ export function attachWebSocket(server) {
   bus.on('logout', (sid) => wss.clients.forEach((c) => c.sessionId === sid && c.close(4401, 'signed out')));
 
   wss.on('connection', (ws, req) => {
-    ws.sessionId = sessionFromReq(req)?.id;
+    ws.sessionId = req.wsSession?.id;
     ws.clientId = `ws-${Math.random().toString(36).slice(2, 10)}`;
     ws.lastDriveAt = 0;
     ws.isAlive = true;

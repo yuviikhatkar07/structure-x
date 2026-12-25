@@ -72,6 +72,11 @@ const qs = (p: Record<string, string | number | undefined | null | boolean>) => 
 export const api = {
   /* auth */
   me: () => request<{ authenticated: boolean; username: string | null; configured: boolean }>('/auth/me', { timeoutMs: 6000 }),
+  wsTicket: () => request<{ ticket: string }>('/auth/ws-ticket', {
+    method: 'POST',
+    body: {},
+    timeoutMs: 6000,
+  }),
   login: (username: string, password: string) => request<{ authenticated: boolean; username: string }>('/auth/login', { method: 'POST', body: { username, password }, timeoutMs: 10000 }),
   logout: () => request('/auth/logout', { method: 'POST', body: {}, timeoutMs: 5000 }),
 

@@ -1,9 +1,17 @@
 import { Router } from 'express';
 import { ah } from '../middleware/index.js';
 import { HttpError } from '../bus.js';
-import { authConfigured, clearCookieHeader, cookieHeader, login, logout, sessionFromReq } from '../services/auth.js';
+import { authConfigured, clearCookieHeader, cookieHeader, createWsTicket, login, logout, sessionFromReq } from '../services/auth.js';
 
 export const authRouter = Router();
+
+authRouter.post('/ws-ticket', ah(async (req, res) => {
+  const ticket = createWsTicket(req);
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Pragma', 'no-cache');
+  res.json({ ticket });
+}));
+
 const isSecure = (req) => req.secure || req.get('x-forwarded-proto') === 'https';
 
 authRouter.get('/me', (req, res) => {
