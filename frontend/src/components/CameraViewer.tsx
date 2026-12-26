@@ -52,7 +52,10 @@ export function CameraViewer({ fullscreenOverlay, className, onResize, sizeLabel
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const full = useFullscreen(boxRef);
   const now = useNow(1000);
-  const camStatus = connections?.camera.status;
+  // Direct mode uses the browser's camera stream, not Render's camera status.
+  const camStatus = settings?.network.cameraMode === 'direct'
+    ? undefined
+    : connections?.camera.status;
   const src = demo ? null : settings?.network.cameraMode === 'direct' ? `${settings.network.cameraStreamUrl}${settings.network.cameraStreamUrl.includes('?') ? '&' : '?'}n=${nonce}` : `/api/camera/stream?n=${nonce}`;
 
   const retry = useCallback(() => { setState('loading'); setNonce((n) => n + 1); reconnect('camera'); }, [reconnect]);
