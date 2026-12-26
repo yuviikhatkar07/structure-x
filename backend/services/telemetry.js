@@ -206,6 +206,12 @@ export function stopTelemetry() {
 
 /** Manual "Reconnect" button: poll immediately. */
 export async function reconnectEsp() {
+  // In hardware mode, MQTT telemetry owns ESP32 connectivity.
+  // Never poll the ESP32's private HTTP address from the cloud.
+  if (!getSettings().demoMode) {
+    return getConnections().esp32;
+  }
+
   espConnecting();
   clearTimeout(timer);
   await pollOnce();

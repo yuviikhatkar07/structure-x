@@ -1,6 +1,7 @@
 import { bus, HttpError, sleep } from '../bus.js';
 import { getSettings } from './settings.js';
 import { getDevice } from './device.js';
+import { publishMqttCommand } from './mqtt.js';
 import { espFailure, espSuccess, isEspConnected } from './connections.js';
 import { logEvent } from './events.js';
 
@@ -30,6 +31,13 @@ let busy = false;
 let queued = null;
 let watchdog = null;
 let desired = 'S';
+
+async function sendDriveCommand(dir, options = {}) {
+  if (getSettings().demoMode) {
+    return getDevice().move(dir, options);
+  }
+  return publishMqttCommand(dir, options.timeoutMs ?? 1200);
+}
 
 export function getRobotState() {
   const s = getSettings();
@@ -101,13 +109,13 @@ export async function move(dir, { clientId, source = 'ui' } = {}) {
   busy = true;
   try {
     const t0 = Date.now();
-    await getDevice().move(dir);
+    await sendDriveCommand(dir);
     espSuccess(Date.now() - t0);
     robot.lastCommandAt = Date.now();
     robot.lastError = null;
     // If a stop/E-stop arrived while we waited, do not mark movement as active.
     if (desired === 'S') {
-      getDevice().move('S').catch(() => {});
+      sendDriveCommand('S').catch(() => {});
       return { ok: false, confirmed: false, dir: 'S', cancelled: true };
     }
     const changed = robot.direction !== dir;
@@ -144,7 +152,7 @@ export async function stop(reason = 'stop', { clientId, severity } = {}) {
   let lastErr = null;
   for (let attempt = 0; attempt < 3 && !confirmed; attempt++) {
     try {
-      await getDevice().move('S', { timeoutMs: Math.min(getSettings().network.timeoutMs, 1000) });
+      await sendDriveCommand('S', { timeoutMs: Math.min(getSettings().network.timeoutMs, 1200) });
       espSuccess(0);
       confirmed = true;
     } catch (e) {
@@ -161,7 +169,7 @@ export async function stop(reason = 'stop', { clientId, severity } = {}) {
     robot.lastError = lastErr?.message;
     logEvent({ type: 'system_error', severity: 'critical', description: `STOP (${reason}) could not be confirmed by the ESP32: ${lastErr?.message}` });
   } else {
-    sleep(120).then(() => getDevice().move('S').catch(() => {})); // redundant stop
+    sleep(120).then(() => sendDriveCommand('S').catch(() => {})); // redundant stop
   }
   if (wasMoving || reason === 'emergency') {
     if (reason !== 'emergency')
@@ -195,7 +203,7 @@ export function forceStopLocal(reason) {
   robot.direction = 'S';
   robot.driver = null;
   publish();
-  getDevice().move('S', { timeoutMs: 500 }).catch(() => {});
+  sendDriveCommand('S', { timeoutMs: 1200 }).catch(() => {});
   logEvent({ type: 'move_stop', severity: 'warning', description: `Stop (${reason})` });
 }
 
@@ -275,7 +283,10 @@ export async function setFlipper({ servo, angle, action, calibrate = false }) {
 bus.on('esp32:lost', () => forceStopLocal('connection lost'));
 
 bus.on('esp32:up', async () => {
-  // Firmware may have rebooted with its own default speed – push ours so UI and robot agree.
+  // Hardware mode is controlled over MQTT; the ESP32's speed endpoint is local-only.
+  if (!getSettings().demoMode) return;
+
+  // In demo mode, synchronize the simulated device speed.
   try {
     const v = robot.speed ?? getSettings().robot.defaultSpeed;
     await getDevice().speed(v);
