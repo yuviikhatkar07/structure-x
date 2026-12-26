@@ -87,7 +87,8 @@ export function startMqtt() {
     console.log('[MQTT] Broker connected');
 
     client.subscribe(
-      [TOPIC, STATUS_TOPIC].map((topic) => ({ topic, qos: 1 })),
+      [TOPIC, STATUS_TOPIC],
+      { qos: 1 },
       (err) => {
         if (err) {
           console.error('[MQTT] Subscribe failed:', err.message);
